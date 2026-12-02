@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
+<title>Çıkışa Kaç</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: koyu bir çerçevenin içinde açık renkli oyun tahtası; menü tahtanın üstüne biner. */
+:root {
+  --ground: #12151a;
+  --panel: #1b2027;
+  --line: #2c333d;
+  --fg: #e8ebf0;
+  --muted: #98a2b0;
+  --red: #e5322d;
+  --green: #1f9d55;
+  --display: "Space Grotesk", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+html, body { background: var(--ground); }
+body {
+  color: var(--fg);
+  font-family: var(--display);
+  padding-block: 20px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.hud {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px;
+  font-family: var(--mono); font-size: 13px; color: var(--muted);
+}
+.hud b { color: var(--fg); font-weight: 700; }
+.hud .title { font-family: var(--display); font-size: 20px; font-weight: 700; color: var(--fg); margin-right: auto; letter-spacing: -.01em; }
+.hud button {
+  font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line);
+  padding: 6px 12px; border-radius: 6px; cursor: pointer;
+}
+.hud button:hover { border-color: var(--muted); }
+button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.board { position: relative; width: 100%; aspect-ratio: 8 / 5; border-radius: 8px; overflow: hidden; background: #eceff3; box-shadow: 0 0 0 1px var(--line); }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.overlay {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(18, 21, 26, .9); padding: 16px; overflow-y: auto;
+}
+.overlay[hidden] { display: none !important; }
+.card { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 14px; margin: auto; }
+.card h1 { margin: 0; font-size: clamp(26px, 6vw, 40px); letter-spacing: -.02em; display: flex; align-items: center; gap: 12px; }
+.card h1 i { display: inline-block; width: .5em; height: .5em; border-radius: 50%; background: var(--red); }
+.card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.opt {
+  text-align: left; font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; min-width: 0;
+}
+.opt strong { font-size: 16px; }
+.opt span { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.opt[aria-pressed="true"] { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
+.go {
+  font: inherit; font-weight: 700; font-size: 16px; color: #fff; background: var(--red); border: 0;
+  border-radius: 8px; padding: 12px 18px; cursor: pointer;
+}
+.go:hover { filter: brightness(1.1); }
+.stats { font-family: var(--mono); font-size: 14px; color: var(--fg); display: flex; gap: 20px; flex-wrap: wrap; }
+.hint { font-size: 13px; color: var(--muted); }
+@media (max-width: 560px) {
+  .opts { grid-template-columns: 1fr; }
+  .overlay { align-items: flex-start; }
+}
+</style>
+
+<style>
+.hud{justify-content:center}
+@media (max-height:560px){
+  body{padding-block:6px}
+  .wrap{gap:6px}
+  .hud .title{display:none}
+  .board{width:min(100%,calc((100vh - 56px)*1.6));margin:0 auto}
+  .wrap>.hint{display:none}
+  .card{gap:8px}
+  .card h1{font-size:22px}
+  .card p{font-size:12px}
+  .opt{padding:6px 10px}
+  .opt span{font-size:11px}
+  .go{padding:8px 14px}
+}
+</style>
+</head><body>
+<div class="wrap">
+  <div class="hud">
+    <span class="title">Çıkışa Kaç</span>
+    <span>Bölüm <b id="hLevel">1</b>/20</span>
+    <span>Nokta <b id="hDots">0/1</b></span>
+    <span>Ölüm <b id="hDeaths">0</b></span>
+    <span>Süre <b id="hTime">0:00</b></span>
+    <span>Zorluk <b id="hDiff">Orta</b></span>
+    <button id="btnCal" type="button" hidden>Eğimi sıfırla</button>
+    <button id="btnMute" type="button" title="Müziği aç/kapat (M)">Müzik: açık</button>
+    <button id="btnMenu" type="button">Menü</button>
+  </div>
+
+  <div class="board">
+    <canvas id="c" aria-label="Oyun alanı"></canvas>
+
+    <div class="overlay" id="menu">
+      <div class="card">
+        <h1><i></i>Çıkışa Kaç</h1>
+        <p>Siyah noktayı ok tuşlarıyla (veya WASD) yönlendir ve ekrandaki yeşil noktaların hepsini topla (1. bölümde 1, 20. bölümde 20 tane). Hepsi toplanınca çıkış kapısı açılır. Kenarlardan her 2 saniyede bir kırmızı nokta çıkar ve seni takip eder. Değersen bölüm baştan başlar. 20 bölüm var ve her biri bir öncekinden zor.</p>
+        <div class="opts" id="opts">
+          <button type="button" class="opt" data-d="easy" aria-pressed="false"><strong>Kolay</strong><span>Yavaş ve az dönen kırmızılar, az engel.</span></button>
+          <button type="button" class="opt" data-d="normal" aria-pressed="true"><strong>Orta</strong><span>Dengeli hız ve engel sayısı.</span></button>
+          <button type="button" class="opt" data-d="hard" aria-pressed="false"><strong>Zor</strong><span>Hızlı kırmızılar, 1,6 saniyede bir yeni nokta, çok engel.</span></button>
+        </div>
+        <button type="button" class="go" id="btnStart">Başla</button>
+        <p class="hint">Telefonda: telefonu yere paralel (düz) tutunca nokta durur, bir yöne eğdikçe o yöne gider. Ekrana dokunup sürüklemek de çalışır.</p>
+      </div>
+    </div>
+
+    <div class="overlay" id="end" hidden>
+      <div class="card">
+        <h1>Hepsini geçtin</h1>
+        <p>20 bölümün tamamı bitti.</p>
+        <div class="stats"><span>Zorluk: <b id="eDiff"></b></span><span>Ölüm: <b id="eDeaths"></b></span><span>Süre: <b id="eTime"></b></span></div>
+        <button type="button" class="go" id="btnAgain">Tekrar oyna</button>
+      </div>
+    </div>
+  </div>
+  <div class="hint">Hareket: ok tuşları veya WASD. Engeller sağa sola gider ve seni durdurur, kırmızı noktalar içlerinden geçer. Ekranda aynı anda belli bir sayıdan fazla kırmızı nokta kalmaz, en eskisi patlar.</div>
+</div>
+
+<script>
+(() => {
+  const W = 800, H = 500, PR = 9, ER = 7, GT = 14, PSPD = 215;
+  const DIFFS = {
+    easy:   { name: 'Kolay', spd: 0.8,  turn: 0.8,  spawn: 2.0, life: 0.8,  obs: 0.8, id: 1 },
+    normal: { name: 'Orta',  spd: 1.0,  turn: 1.0,  spawn: 2.0, life: 1.0,  obs: 1.0, id: 2 },
+    hard:   { name: 'Zor',   spd: 1.15, turn: 1.25, spawn: 1.6, life: 1.15, obs: 1.3, id: 3 }
+  };
+
+  const cv = document.getElementById('c');
+  const ctx = cv.getContext('2d');
+  cv.width = W * 2; cv.height = H * 2;
+
+  const $ = id => document.getElementById(id);
+  const menu = $('menu'), endEl = $('end');
+
+  let diffKey = 'normal', D = DIFFS.normal;
+  let level = 1, deaths = 0, total = 0, state = 'menu', stateT = 0, clock = 0;
+  let P = { x: 0, y: 0 }, obs = [], gate = null, dots = [], enemies = [], parts = [], spawnT = 0;
+  let eSpd = 70, eTurn = 1.5, eCap = 8, levelT = 0;
+  const keys = new Set();
+  let ptr = null;
+
+  /* ---------- Eğim (telefon sensörü) ---------- */
+  let tiltRaw = null, tiltZero = { b: 0, g: 0 };
+  const DEAD = 3, FULL = 28; // derece: 3° altı durur, 28° ve üstü tam hız
+  window.addEventListener('deviceorientation', e => {
+    if (e.beta == null || e.gamma == null) return;
+    if (!tiltRaw) $('btnCal').hidden = false;
+    tiltRaw = { b: e.beta, g: e.gamma };
+  });
+  function tiltAxis(v) {
+    const a = Math.abs(v);
+    if (a <= DEAD) return 0;
+    return Math.sign(v) * Math.min(1, Math.pow((a - DEAD) / (FULL - DEAD), 1.2));
+  }
+  function tiltVec() {
+    if (!tiltRaw) return null;
+    const b = tiltRaw.b - tiltZero.b;
+    const g = Math.max(-90, Math.min(90, tiltRaw.g - tiltZero.g));
+    const ang = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
+    let x, y;
+    switch (((ang % 360) + 360) % 360) {
+      case 90: x = b; y = -g; break;
+      case 180: x = -g; y = -b; break;
+      case 270: x = -b; y = g; break;
+      default: x = g; y = b;
+    }
+    return { x: tiltAxis(x), y: tiltAxis(y) };
+  }
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /* ---------- Bölüm üretimi ---------- */
+  function rectDist(px, py, r) {
+    const cx = clamp(px, r.x, r.x + r.w), cy = clamp(py, r.y, r.y + r.h);
+    return Math.hypot(px - cx, py - cy);
+  }
+  function rectsOverlap(a, b, pad) {
+    return a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
+  }
+
+  function connected(list, start, g) {
+    const C = 10, cols = W / C, rows = H / C;
+    const blocked = new Uint8Array(cols * rows);
+    const inf = PR + 3;
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const x = i * C + C / 2, y = j * C + C / 2;
+      for (const r of list) {
+        if (x > r.x - inf && x < r.x + r.w + inf && y > r.y - inf && y < r.y + r.h + inf) { blocked[j * cols + i] = 1; break; }
+      }
+    }
+    const si = clamp(Math.floor(start.x / C), 0, cols - 1), sj = clamp(Math.floor(start.y / C), 0, rows - 1);
+    const seen = new Uint8Array(cols * rows);
+    const q = [[si, sj]]; seen[sj * cols + si] = 1;
+    while (q.length) {
+      const [i, j] = q.pop();
+      const x = i * C + C / 2, y = j * C + C / 2;
+      if (rectDist(x, y, g) <= PR) return true;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ni = i + di, nj = j + dj;
+        if (ni < 0 || nj < 0 || ni >= cols || nj >= rows) continue;
+        const k = nj * cols + ni;
+        if (seen[k] || blocked[k]) continue;
+        seen[k] = 1; q.push([ni, nj]);
+      }
+    }
+    return false;
+  }
+
+  function floodSeen(list, start) {
+    const C = 10, cols = W / C, rows = H / C, inf = PR + 3;
+    const blocked = new Uint8Array(cols * rows);
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const x = i * C + C / 2, y = j * C + C / 2;
+      for (const r of list) {
+        if (x > r.x - inf && x < r.x + r.w + inf && y > r.y - inf && y < r.y + r.h + inf) { blocked[j * cols + i] = 1; break; }
+      }
+    }
+    const s = new Uint8Array(cols * rows);
+    const si = clamp(Math.floor(start.x / C), 0, cols - 1), sj = clamp(Math.floor(start.y / C), 0, rows - 1);
+    const q = [[si, sj]]; s[sj * cols + si] = 1;
+    while (q.length) {
+      const [i, j] = q.pop();
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ni = i + di, nj = j + dj;
+        if (ni < 0 || nj < 0 || ni >= cols || nj >= rows) continue;
+        const k = nj * cols + ni;
+        if (s[k] || blocked[k]) continue;
+        s[k] = 1; q.push([ni, nj]);
+      }
+    }
+    return { s, cols, rows, C };
+  }
+
+  function buildLevel(L) {
+    const t = (L - 1) / 19;
+    const rng = mulberry32(L * 9973 + D.id * 101);
+    const rnd = (a, b) => a + rng() * (b - a);
+    const sides = ['left', 'right', 'top', 'bottom'];
+    const sSide = sides[Math.floor(rng() * 4)];
+    const eSide = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' }[sSide];
+
+    const along = side => (side === 'left' || side === 'right') ? rnd(H * 0.25, H * 0.75) : rnd(W * 0.25, W * 0.75);
+    const sa = along(sSide), ea = along(eSide);
+    const start = {
+      left: { x: 36, y: sa }, right: { x: W - 36, y: sa },
+      top: { x: sa, y: 36 }, bottom: { x: sa, y: H - 36 }
+    }[sSide];
+    const g = {
+      left: { x: 0, y: ea - 45, w: GT, h: 90 }, right: { x: W - GT, y: ea - 45, w: GT, h: 90 },
+      top: { x: ea - 45, y: 0, w: 90, h: GT }, bottom: { x: ea - 45, y: H - GT, w: 90, h: GT }
+    }[eSide];
+
+    let n = Math.round((5 + 15 * t) * D.obs);
+    let list = [];
+    for (let attempt = 0; attempt < 60; attempt++) {
+      if (attempt > 20 && attempt % 6 === 0 && n > 3) n--;
+      list = [];
+      for (let i = 0; i < n; i++) {
+        for (let tries = 0; tries < 30; tries++) {
+          let w, h;
+          const kind = rng();
+          if (kind < 0.25) { w = rnd(18, 28); h = rnd(70, 130); }
+          else if (kind < 0.45) { w = rnd(70, 120); h = rnd(18, 28); }
+          else { w = rnd(30, 80); h = rnd(30, 80); }
+          const amp = rnd(25, 60) * (0.8 + 0.4 * t);
+          const om = rnd(0.7, 1.5) * (0.8 + 0.5 * t);
+          const x0 = rnd(24 + amp, W - 24 - amp - w);
+          const r = { x: x0, x0, y: rnd(24, H - 24 - h), w, h, amp, om, ph: rnd(0, 6.28) };
+          r.sw = { x: x0 - amp, y: r.y, w: w + 2 * amp, h };
+          if (rectDist(start.x, start.y, r.sw) < 80) continue;
+          if (rectsOverlap(r.sw, { x: g.x - 70, y: g.y - 70, w: g.w + 140, h: g.h + 140 }, 0)) continue;
+          if (list.some(o => rectsOverlap(r.sw, o.sw, 14))) continue;
+          list.push(r); break;
+        }
+      }
+      if (connected(list.map(o => o.sw), start, g)) break;
+    }
+    const seen = floodSeen(list.map(o => o.sw), start);
+    const cand = [];
+    for (let j = 0; j < seen.rows; j++) for (let i = 0; i < seen.cols; i++) {
+      if (!seen.s[j * seen.cols + i]) continue;
+      const x = i * seen.C + seen.C / 2, y = j * seen.C + seen.C / 2;
+      if (x < 22 || x > W - 22 || y < 22 || y > H - 22) continue;
+      if (Math.hypot(x - start.x, y - start.y) < 70) continue;
+      if (rectDist(x, y, g) < 45) continue;
+      cand.push({ x, y });
+    }
+    const dots = [];
+    let minD = 70;
+    while (dots.length < L && cand.length) {
+      let ok = false;
+      for (let tries = 0; tries < 80; tries++) {
+        const c = cand[Math.floor(rng() * cand.length)];
+        if (dots.every(d => Math.hypot(d.x - c.x, d.y - c.y) >= minD)) { dots.push({ x: c.x, y: c.y, got: false }); ok = true; break; }
+      }
+      if (!ok) minD = Math.max(0, minD - 15);
+    }
+    return { start, gate: g, obs: list, dots };
+  }
+
+  function loadLevel(L) {
+    const t = (L - 1) / 19;
+    const lv = buildLevel(L);
+    obs = lv.obs; gate = lv.gate; dots = lv.dots;
+    P.x = lv.start.x; P.y = lv.start.y;
+    enemies = []; parts = []; spawnT = 0; stateT = 0;
+    eSpd = (90 + 115 * t) * D.spd;
+    eTurn = (1.5 + 2.0 * t) * D.turn;
+    eCap = Math.round((8 + 10 * t) * D.life);
+    levelT = 0;
+    state = 'playing';
+  }
+
+  function startGame(key) {
+    diffKey = key; D = DIFFS[key];
+    level = 1; deaths = 0; total = 0;
+    menu.hidden = true; endEl.hidden = true;
+    loadLevel(1);
+  }
+
+  function showMenu() {
+    state = 'menu';
+    endEl.hidden = true; menu.hidden = false;
+  }
+
+  /* ---------- Oyun mantığı ---------- */
+  function spawnEnemy() {
+    let x = 0, y = 0;
+    for (let k = 0; k < 10; k++) {
+      const s = Math.floor(Math.random() * 4);
+      if (s === 0) { x = 0; y = Math.random() * H; }
+      else if (s === 1) { x = W; y = Math.random() * H; }
+      else if (s === 2) { x = Math.random() * W; y = 0; }
+      else { x = Math.random() * W; y = H; }
+      if (Math.hypot(x - P.x, y - P.y) > 150) break;
+    }
+    x = clamp(x, ER, W - ER); y = clamp(y, ER, H - ER);
+    enemies.push({ x, y, a: Math.atan2(P.y - y, P.x - x), age: 0 });
+  }
+
+  function burst(x, y, color, n) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, s = 40 + Math.random() * 160;
+      parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.6 + Math.random() * 0.4, age: 0, color });
+    }
+  }
+
+  function resolveRect(r) {
+    const cx = clamp(P.x, r.x, r.x + r.w), cy = clamp(P.y, r.y, r.y + r.h);
+    const dx = P.x - cx, dy = P.y - cy, d2 = dx * dx + dy * dy;
+    if (d2 >= PR * PR) return;
+    if (d2 === 0) {
+      const l = P.x - r.x, rr = r.x + r.w - P.x, tt = P.y - r.y, b = r.y + r.h - P.y;
+      const m = Math.min(l, rr, tt, b);
+      if (m === l) P.x = r.x - PR; else if (m === rr) P.x = r.x + r.w + PR;
+      else if (m === tt) P.y = r.y - PR; else P.y = r.y + r.h + PR;
+    } else {
+      const d = Math.sqrt(d2);
+      P.x = cx + dx / d * PR; P.y = cy + dy / d * PR;
+    }
+  }
+
+  function die() {
+    deaths++; state = 'dead'; stateT = 0; Music.sfx('die');
+    burst(P.x, P.y, '#111', 28);
+  }
+
+  function clearLevel() {
+    state = 'clear'; stateT = 0; Music.sfx('clear');
+    burst(P.x, P.y, '#1f9d55', 30);
+  }
+
+  function finish() {
+    state = 'won';
+    $('eDiff').textContent = D.name;
+    $('eDeaths').textContent = deaths;
+    $('eTime').textContent = fmt(total);
+    endEl.hidden = false;
+  }
+
+  function fmt(s) {
+    const m = Math.floor(s / 60), r = Math.floor(s % 60);
+    return m + ':' + String(r).padStart(2, '0');
+  }
+
+  function update(dt) {
+    clock += dt;
+    for (const p of parts) { p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy *= 0.96; }
+    parts = parts.filter(p => p.age < p.life);
+
+    if (state === 'playing') {
+      total += dt; spawnT += dt; levelT += dt;
+      for (const r of obs) r.x = r.x0 + Math.sin(levelT * r.om + r.ph) * r.amp;
+
+      let dx = 0, dy = 0;
+      if (keys.has('ArrowLeft') || keys.has('a')) dx -= 1;
+      if (keys.has('ArrowRight') || keys.has('d')) dx += 1;
+      if (keys.has('ArrowUp') || keys.has('w')) dy -= 1;
+      if (keys.has('ArrowDown') || keys.has('s')) dy += 1;
+      if (ptr && dx === 0 && dy === 0) {
+        const vx = ptr.x - P.x, vy = ptr.y - P.y, d = Math.hypot(vx, vy);
+        if (d > 6) { dx = vx / d; dy = vy / d; }
+      }
+      let sp = 1;
+      if (dx === 0 && dy === 0) {
+        const tv = tiltVec();
+        if (tv) { dx = tv.x; dy = tv.y; sp = Math.min(1, Math.hypot(dx, dy)); }
+      }
+      const len = Math.hypot(dx, dy);
+      if (len > 0) {
+        P.x += dx / len * PSPD * sp * dt; P.y += dy / len * PSPD * sp * dt;
+      }
+      P.x = clamp(P.x, PR, W - PR); P.y = clamp(P.y, PR, H - PR);
+      for (let i = 0; i < 2; i++) for (const r of obs) resolveRect(r);
+      P.x = clamp(P.x, PR, W - PR); P.y = clamp(P.y, PR, H - PR);
+
+      if (spawnT >= D.spawn) { spawnT -= D.spawn; spawnEnemy(); }
+
+      for (const e of enemies) {
+        e.age += dt;
+        if (e.age < 0.5) continue;
+        const target = Math.atan2(P.y - e.y, P.x - e.x);
+        let diff = target - e.a;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const maxTurn = eTurn * dt;
+        e.a += clamp(diff, -maxTurn, maxTurn);
+        e.x += Math.cos(e.a) * eSpd * dt;
+        e.y += Math.sin(e.a) * eSpd * dt;
+      }
+      while (enemies.length > eCap) { const o = enemies.shift(); burst(o.x, o.y, '#e5322d', 10); }
+
+      for (const e of enemies) {
+        if (e.age > 0.5 && Math.hypot(e.x - P.x, e.y - P.y) < PR + ER - 2) { die(); break; }
+      }
+      for (const d of dots) {
+        if (!d.got && Math.hypot(d.x - P.x, d.y - P.y) < PR + 6) { d.got = true; Music.sfx('collect'); burst(d.x, d.y, '#22c55e', 10); }
+      }
+      if (state === 'playing' && dots.every(d => d.got) && rectDist(P.x, P.y, gate) < PR) clearLevel();
+    } else if (state === 'dead') {
+      stateT += dt;
+      if (stateT > 0.8) loadLevel(level);
+    } else if (state === 'clear') {
+      stateT += dt;
+      if (stateT > 1.1) {
+        if (level >= 20) finish();
+        else { level++; loadLevel(level); }
+      }
+    }
+
+    $('hLevel').textContent = level;
+    $('hDots').textContent = dots.filter(d => d.got).length + '/' + dots.length;
+    $('hDeaths').textContent = deaths;
+    $('hTime').textContent = fmt(total);
+    $('hDiff').textContent = D.name;
+  }
+
+  /* ---------- Çizim ---------- */
+  function draw() {
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.fillStyle = '#eceff3';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#dde2e8'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 25; x < W; x += 25) { ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, H); }
+    for (let y = 25; y < H; y += 25) { ctx.moveTo(0, y + .5); ctx.lineTo(W, y + .5); }
+    ctx.stroke();
+
+    if (state === 'menu') return;
+
+    // çıkış
+    if (gate) {
+      const open = dots.every(d => d.got);
+      const pulse = 0.65 + 0.35 * Math.sin(clock * 4);
+      ctx.save();
+      if (open) { ctx.shadowColor = '#1f9d55'; ctx.shadowBlur = 14 * pulse; }
+      ctx.fillStyle = open ? '#1f9d55' : '#8a94a3';
+      ctx.fillRect(gate.x, gate.y, gate.w, gate.h);
+      ctx.restore();
+    }
+
+    // engeller
+    for (const r of obs) {
+      ctx.fillStyle = '#aab2bf';
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.strokeStyle = '#6f7888'; ctx.lineWidth = 2;
+      ctx.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+    }
+
+    // yeşil noktalar
+    for (const d of dots) {
+      if (d.got) continue;
+      const k = 0.5 + 0.5 * Math.sin(clock * 4 + d.x);
+      ctx.strokeStyle = 'rgba(34,197,94,' + (0.15 + 0.3 * k).toFixed(2) + ')'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(d.x, d.y, 8 + 4 * k, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath(); ctx.arc(d.x, d.y, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#137a3a'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+
+    // kırmızı noktalar
+    for (const e of enemies) {
+      ctx.globalAlpha = 1;
+      if (e.age < 0.5) {
+        const k = e.age / 0.5;
+        ctx.strokeStyle = '#e5322d'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(e.x, e.y, ER + 14 * (1 - k), 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = 'rgba(229,50,45,.55)';
+        ctx.beginPath(); ctx.arc(e.x, e.y, ER * k, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillStyle = '#e5322d';
+        ctx.beginPath(); ctx.arc(e.x, e.y, ER, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#9d1511'; ctx.lineWidth = 1.5; ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // parçacıklar
+    for (const p of parts) {
+      ctx.globalAlpha = 1 - p.age / p.life;
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // oyuncu
+    if (state === 'playing' || state === 'clear') {
+      ctx.fillStyle = '#0b0c0e';
+      ctx.beginPath(); ctx.arc(P.x, P.y, PR, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(P.x, P.y, PR - 2.5, 0, Math.PI * 2); ctx.stroke();
+    }
+
+    if (state === 'dead') {
+      ctx.fillStyle = 'rgba(229,50,45,' + (0.25 * (1 - stateT / 0.8)).toFixed(3) + ')';
+      ctx.fillRect(0, 0, W, H);
+    }
+    if (state === 'clear') {
+      ctx.fillStyle = 'rgba(236,239,243,.7)'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#12151a';
+      ctx.font = '700 40px "Space Grotesk", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Bölüm ' + level + ' geçildi', W / 2, H / 2 + 12);
+    }
+  }
+
+  /* ---------- Girdi ---------- */
+  window.addEventListener('keydown', e => {
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (k.startsWith('Arrow') || k === ' ') { if (state !== 'menu') e.preventDefault(); }
+    if (k === 'm') { Music.toggle(); return; }
+    if (k === 'Escape' && state !== 'menu') { showMenu(); return; }
+    keys.add(k);
+  });
+  window.addEventListener('keyup', e => keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key));
+  window.addEventListener('blur', () => { keys.clear(); ptr = null; });
+
+  function setPtr(e) {
+    const r = cv.getBoundingClientRect();
+    ptr = { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+  }
+  cv.addEventListener('pointerdown', e => { setPtr(e); try { cv.setPointerCapture(e.pointerId); } catch (_) {} });
+  cv.addEventListener('pointermove', e => { if (ptr) setPtr(e); });
+  const endPtr = () => { ptr = null; };
+  cv.addEventListener('pointerup', endPtr);
+  cv.addEventListener('pointercancel', endPtr);
+
+  /* ---------- Müzik (8-bit, kesintisiz döngü) ---------- */
+  const Music = (() => {
+    const BPM = 100, STEP = 60 / BPM / 4, VOL = 0.18;
+    const hz = n => 440 * Math.pow(2, (n - 69) / 12);
+    // 4 ölçü x 16 adım: Am - F - C - G. 0 = sus.
+    const lead = [
+      72,0,0,0, 76,0,0,0, 79,0,0,0, 76,0,74,0,
+      77,0,0,0, 72,0,0,0, 81,0,0,0, 77,0,0,0,
+      76,0,0,0, 79,0,0,0, 84,0,0,0, 79,0,76,0,
+      74,0,0,0, 79,0,0,0, 83,0,0,0, 79,0,74,0
+    ];
+    const roots = [45, 41, 48, 43];
+    let ac = null, master = null, bus = null, noiseBuf = null, timer = null, step = 0, nextT = 0, started = false, muted = false;
+    try { muted = localStorage.getItem('ck-muted') === '1'; } catch (_) {}
+
+    function label() { $('btnMute').textContent = muted ? 'Müzik: kapalı' : 'Müzik: açık'; }
+
+    function tone(type, f, t, dur, vol, dest) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(dest || bus);
+      o.start(t); o.stop(t + dur + 0.03);
+    }
+    function kick(t) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.12);
+      g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.16);
+    }
+    function noise(t, dur, vol, hp) {
+      const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+      s.buffer = noiseBuf; s.loop = true;
+      f.type = 'highpass'; f.frequency.value = hp;
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + dur + 0.02);
+    }
+
+    function playStep(i, t) {
+      const bar = i >> 4, s = i & 15, root = roots[bar];
+      const n = lead[i];
+      if (n) tone('triangle', hz(n), t, STEP * 5, 0.25);
+      if (s === 0) tone('sine', hz(root), t, STEP * 7, 0.5);
+      if (s === 8) tone('sine', hz(root + 12), t, STEP * 7, 0.35);
+    }
+
+    function schedule() {
+      while (nextT < ac.currentTime + 0.15) {
+        playStep(step, nextT);
+        nextT += STEP; step = (step + 1) % 64;
+      }
+    }
+
+    function start() {
+      try {
+        if (!ac) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          ac = new AC();
+          master = ac.createGain(); master.gain.value = muted ? 0 : VOL; master.connect(ac.destination);
+          bus = ac.createGain(); bus.gain.value = 0.55;
+          const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
+          bus.connect(lp); lp.connect(master);
+          noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+          const d = noiseBuf.getChannelData(0);
+          for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        }
+        if (ac.state === 'suspended') ac.resume();
+        if (!started) {
+          started = true; step = 0; nextT = ac.currentTime + 0.08;
+          timer = setInterval(schedule, 40);
+        }
+      } catch (_) {}
+    }
+
+    function toggle() {
+      muted = !muted;
+      try { localStorage.setItem('ck-muted', muted ? '1' : '0'); } catch (_) {}
+      if (master) master.gain.value = muted ? 0 : VOL;
+      label();
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!ac) return;
+      if (document.hidden) ac.suspend(); else if (started) ac.resume();
+    });
+    label();
+    function sfx(kind) {
+      if (!ac || muted) return;
+      try {
+        const t = ac.currentTime + 0.01;
+        if (kind === 'collect') {
+          tone('square', 988, t, 0.09, 0.16, master);
+          tone('square', 1319, t + 0.08, 0.22, 0.16, master);
+        } else if (kind === 'die') {
+          const o = ac.createOscillator(), g = ac.createGain();
+          o.type = 'square';
+          o.frequency.setValueAtTime(420, t); o.frequency.exponentialRampToValueAtTime(50, t + 0.5);
+          g.gain.setValueAtTime(0.2, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+          o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.6);
+          noise(t, 0.25, 0.25, 800);
+        } else if (kind === 'clear') {
+          [523.25, 659.25, 783.99, 1046.5].forEach((f, k) => tone('square', f, t + k * 0.11, k === 3 ? 0.5 : 0.16, 0.16, master));
+        }
+      } catch (_) {}
+    }
+    return { start, toggle, sfx };
+  })();
+  $('btnMute').addEventListener('click', () => Music.toggle());
+
+  /* ---------- Menü ---------- */
+  document.querySelectorAll('.opt').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.opt').forEach(o => o.setAttribute('aria-pressed', o === b ? 'true' : 'false'));
+    diffKey = b.dataset.d; D = DIFFS[diffKey];
+    $('hDiff').textContent = D.name;
+  }));
+  async function askMotion() {
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        await DeviceOrientationEvent.requestPermission();
+      }
+    } catch (_) {}
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); } catch (_) {}
+  }
+  $('btnStart').addEventListener('click', () => { Music.start(); askMotion().then(() => startGame(diffKey)); });
+  $('btnCal').addEventListener('click', () => { if (tiltRaw) tiltZero = { b: tiltRaw.b, g: tiltRaw.g }; });
+  $('btnAgain').addEventListener('click', showMenu);
+  $('btnMenu').addEventListener('click', showMenu);
+
+  /* ---------- Döngü ---------- */
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt); draw();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</body></html>
