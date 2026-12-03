@@ -19,6 +19,8 @@ jobs:
           node-version: 22
       - name: Android projesini olustur
         run: |
+          [ -f index.html ] || cp www/index.html index.html
+          rm -rf android www node_modules capacitor.config.ts capacitor.config.json package.json package-lock.json
           mkdir -p www
           cp index.html www/index.html
           npm init -y
