@@ -17,11 +17,35 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
-      - run: npx cap sync android
-      - run: chmod +x gradlew
-        working-directory: android
-      - run: ./gradlew assembleDebug
+      - name: Android projesini olustur
+        run: |
+          mkdir -p www
+          cp index.html www/index.html
+          npm init -y
+          npm install @capacitor/core@9.0.0 @capacitor/android@9.0.0 @capacitor/cli@8.6.3
+          npx cap init "Çıkışa Kaç" com.cikisakac.game --web-dir www
+          npx cap add android
+          sed -i 's|android:name=".MainActivity"|android:name=".MainActivity"\n            android:screenOrientation="sensorLandscape"|' android/app/src/main/AndroidManifest.xml
+          cat > android/app/src/main/java/com/cikisakac/game/MainActivity.java <<'EOF'
+          package com.cikisakac.game;
+
+          import android.os.Bundle;
+          import android.view.WindowManager;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+              }
+          }
+          EOF
+          npx cap sync android
+      - name: APK derle
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
         working-directory: android
       - uses: actions/upload-artifact@v4
         with:
